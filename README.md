@@ -1,6 +1,6 @@
 # Urban Environmental Station
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22740968.svg)](https://doi.org/10.5281/zenodo.22740968)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22740967.svg)](https://doi.org/10.5281/zenodo.22740967)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Firmware CI](https://github.com/nvasquezc/urban-environmental-station/actions/workflows/firmware.yml/badge.svg)](https://github.com/nvasquezc/urban-environmental-station/actions/workflows/firmware.yml)
 [![Analysis CI](https://github.com/nvasquezc/urban-environmental-station/actions/workflows/analysis.yml/badge.svg)](https://github.com/nvasquezc/urban-environmental-station/actions/workflows/analysis.yml)
@@ -206,7 +206,7 @@ Requiere PlatformIO Core >= 6.2.0 y el módulo `intelhex` para los builds de ESP
 
 Vásquez Castro, N. O. (2026). *Urban Environmental Station: estación ambiental urbana
 de bajo costo con trazabilidad metrológica* (v0.3.0). Zenodo.
-https://doi.org/10.5281/zenodo.22740968
+https://doi.org/10.5281/zenodo.22740967
 
 Metadatos completos en [CITATION.cff](CITATION.cff).
 

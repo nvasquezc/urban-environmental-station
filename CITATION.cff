@@ -23,10 +23,17 @@ version: "0.3.0"
 date-released: "2026-10-07"
 license: Apache-2.0
 repository-code: "https://github.com/nvasquezc/urban-environmental-station"
+doi: "10.5281/zenodo.22740967"
 identifiers:
   - type: doi
-    value: "10.5281/zenodo.22740968"
+    value: "10.5281/zenodo.22740967"
     description: "DOI de concepto (todas las versiones)"
+  - type: doi
+    value: "10.5281/zenodo.23203298"
+    description: "Zenodo, v0.3.0"
+  - type: doi
+    value: "10.5281/zenodo.22740968"
+    description: "Zenodo, v0.2.0"
 keywords:
   - sensores de bajo costo
   - calidad del aire

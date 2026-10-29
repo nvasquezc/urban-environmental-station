@@ -7,7 +7,7 @@
   "dateModified": "2026-10-07",
   "license": "https://spdx.org/licenses/Apache-2.0",
   "codeRepository": "https://github.com/nvasquezc/urban-environmental-station",
-  "identifier": "https://doi.org/10.5281/zenodo.22740968",
+  "identifier": "https://doi.org/10.5281/zenodo.22740967",
   "programmingLanguage": ["C++", "Python"],
   "runtimePlatform": ["ESP8266", "ESP32", "Python 3.12"],
   "developmentStatus": "active",
