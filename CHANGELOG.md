@@ -6,6 +6,13 @@ Versionado según [SemVer](https://semver.org/lang/es/).
 ## [No publicado]
 
 ### Agregado
+- Descarga incremental (`uestation.ingest.actualizar`): los registros se acumulan en
+  `data/bronze/<nodo>/registros.parquet` y cada actualización pide a Firebase solo
+  los posteriores al último almacenado, con una ventana de solape de 3 días que
+  recupera los registros enviados tarde desde la cola persistente. La consola usa el
+  mismo almacén, de modo que su refresco cada 5 min ya no descarga la campaña
+  completa. `--completo` rehace el almacén; la caché anterior de la consola sirve de
+  semilla la primera vez.
 - Contraste de tendencia: intervalo de confianza del 95 % y pendiente mínima
   detectable (α = 0.05, potencia 0.80) con los grados de libertad efectivos. Si la
   mínima detectable supera el umbral de relevancia, el resultado se declara no
@@ -22,6 +29,10 @@ Versionado según [SemVer](https://semver.org/lang/es/).
   ampliado; el README lo declara.
 
 ### Corregido
+- Las figuras unían con una recta los puntos a ambos lados de una interrupción del
+  registro (28 h el 4 y 5 de octubre, 29.8 h del 15 al 17), como si hubiera habido
+  medición. La descomposición y la estabilidad del nodo cortan ahora líneas y
+  rellenos en cada hueco.
 - El coeficiente de variación entre bloques se calculaba aun con pendiente global
   próxima a cero, donde el cociente diverge (CV = 337 en la campaña actual). Solo se
   calcula cuando la pendiente supera el umbral de relevancia.

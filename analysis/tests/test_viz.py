@@ -208,3 +208,44 @@ def test_fig_acf_no_recorta_valores_negativos():
     fig = fig_acf(acf, {"minutos": 135.0})
     lo, hi = fig.layout.yaxis.range
     assert lo < acf["acf"].min() and hi >= 1.0
+
+
+class TestHuecosEnFiguras:
+    """Las interrupciones del registro no deben dibujarse como datos."""
+
+    @staticmethod
+    def _serie_con_hueco():
+        t = pd.date_range("2026-10-01", periods=200, freq="5min", tz="UTC")
+        t = t.delete(range(80, 140))  # 5 h sin registro
+        return t.to_numpy(), np.linspace(0.0, 1.0, len(t))
+
+    def test_inserta_un_nan_por_hueco(self):
+        from dashboard.figuras import cortar_huecos
+
+        t, y = self._serie_con_hueco()
+        t2, y2 = cortar_huecos(t, y)
+        assert len(t2) == len(t) + 1
+        assert np.isnan(y2).sum() == 1
+        i = int(np.flatnonzero(np.isnan(y2))[0])
+        assert t2[i - 1] < t2[i] < t2[i + 1]
+
+    def test_serie_continua_no_cambia(self):
+        from dashboard.figuras import cortar_huecos
+
+        t = pd.date_range("2026-10-01", periods=50, freq="5min", tz="UTC").to_numpy()
+        y = np.arange(50.0)
+        t2, y2 = cortar_huecos(t, y)
+        assert len(t2) == 50 and not np.isnan(y2).any()
+
+    def test_rellenos_no_cruzan_el_hueco(self):
+        """Cada capa del degradado es un polígono por tramo, separados por None."""
+        from dashboard.figuras import _degradado, cortar_huecos
+
+        t, y = self._serie_con_hueco()
+        t2, sup, inf = cortar_huecos(t, y + 1.0, y)
+        fig = go.Figure()
+        _degradado(fig, t2, sup, inf, (0, 0, 0), capas=2)
+        assert len(fig.data) == 2
+        for traza in fig.data:
+            assert traza.fill == "toself"
+            assert list(traza.x).count(None) == 2  # dos tramos

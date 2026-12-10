@@ -141,7 +141,15 @@ FIREBASE_SECRET=<secreto de base de datos>
 UES_DEVICE_ID=<identificador del nodo>
 ```
 
-Sin conexión, la consola recurre a la última copia local de los datos.
+Los registros se acumulan en `data/bronze/<nodo>/registros.parquet` (excluido del
+control de versiones). Cada actualización descarga solo lo nuevo:
+
+```bash
+uv run python -m uestation.ingest              # incremental
+uv run python -m uestation.ingest --completo   # rehace el almacén
+```
+
+La consola usa el mismo almacén. Sin conexión, recurre a la última copia local.
 
 ## Arquitectura
 

@@ -66,24 +66,74 @@ def _ejes(fig: go.Figure) -> go.Figure:
 
 
 def _degradado(fig, x, y_sup, y_inf, color_rgb, capas=5, alpha_max=0.30, **kw):
-    """Simula un relleno degradado mediante capas de opacidad decreciente."""
+    """Simula un relleno degradado mediante capas de opacidad decreciente.
+
+    Cada capa es un polígono cerrado (`fill="toself"`) por tramo continuo de la
+    serie. Un relleno `tonexty` uniría los tramos a través de los huecos del
+    registro y dibujaría cuñas sobre períodos sin medición.
+    """
     r, g, b = color_rgb
     xv = np.asarray(x)
     sup = np.asarray(y_sup, dtype=float)
     inf = np.asarray(y_inf, dtype=float)
 
+    validos = ~(np.isnan(sup) | np.isnan(inf))
+    cortes = np.flatnonzero(np.diff(validos.astype(int)) != 0) + 1
+    tramos = [t for t in np.split(np.arange(len(xv)), cortes) if t.size and validos[t[0]]]
+
     for i in range(capas):
         f = (i + 1) / capas
         y_mid = inf + (sup - inf) * f
         alpha = alpha_max * (1 - i / capas) ** 1.4
+        px: list = []
+        py: list = []
+        for t in tramos:
+            px += list(xv[t]) + list(xv[t][::-1]) + [None]
+            py += list(y_mid[t]) + list(inf[t][::-1]) + [None]
         fig.add_trace(go.Scatter(
-            x=xv, y=inf, mode="lines", line={"width": 0},
-            showlegend=False, hoverinfo="skip"), **kw)
-        fig.add_trace(go.Scatter(
-            x=xv, y=y_mid, mode="lines", line={"width": 0},
-            fill="tonexty", fillcolor=f"rgba({r},{g},{b},{alpha:.3f})",
+            x=px, y=py, mode="lines", line={"width": 0},
+            fill="toself", fillcolor=f"rgba({r},{g},{b},{alpha:.3f})",
             showlegend=False, hoverinfo="skip"), **kw)
     return fig
+
+
+def _area_a_cero(fig, x, y, color_rgb, alpha, **kw):
+    """Relleno entre la curva y cero que respeta los huecos del registro.
+
+    `fill="tozeroy"` cierra el área a través de los NaN; aquí se dibuja un
+    polígono por tramo continuo.
+    """
+    y = np.asarray(y, dtype=float)
+    cero = np.where(np.isnan(y), np.nan, 0.0)
+    return _degradado(fig, x, y, cero, color_rgb, capas=1, alpha_max=alpha, **kw)
+
+
+def cortar_huecos(t, *series, factor: float = 1.5):
+    """Inserta un punto NaN en cada interrupción del registro.
+
+    Plotly une con una recta los puntos consecutivos aunque entre ellos falten
+    horas o días: una interrupción de 30 h se dibuja como una transición suave
+    que nunca se midió. Un NaN en medio de cada hueco corta la línea y el
+    relleno. Se considera hueco todo salto mayor que `factor` veces el paso
+    mediano de la serie.
+    """
+    tv = np.asarray(t)
+    arrs = [np.asarray(y, dtype=float) for y in series]
+    if len(tv) < 3:
+        return (tv, *arrs)
+
+    dt = np.diff(tv).astype("timedelta64[s]").astype(float)
+    paso = float(np.median(dt))
+    if paso <= 0:
+        return (tv, *arrs)
+    huecos = np.flatnonzero(dt > factor * paso)
+    if huecos.size == 0:
+        return (tv, *arrs)
+
+    medios = tv[huecos] + (tv[huecos + 1] - tv[huecos]) / 2
+    t_out = np.insert(tv, huecos + 1, medios)
+    out = [np.insert(y, huecos + 1, np.nan) for y in arrs]
+    return (t_out, *out)
 
 
 def fig_vacia(mensaje: str = "Sin datos") -> go.Figure:
@@ -148,12 +198,18 @@ def fig_mapa(lat: float, lon: float, etiqueta: str = "Nodo",
 # --- Descomposición ---------------------------------------------------------
 def fig_descomposicion(d: Descomposicion, unidad: str = "°C") -> go.Figure:
     """Observado, ciclo diurno ajustado y residual con banda de tolerancia."""
-    t = d.tiempo.dt.tz_convert(TZ).to_numpy()
-    obs = d.observado.to_numpy(dtype=float)
-    ciclo = d.ciclo.to_numpy(dtype=float)
-    resid = d.residual.to_numpy(dtype=float)
-    b_sup = d.banda_superior.to_numpy(dtype=float)
-    b_inf = d.banda_inferior.to_numpy(dtype=float)
+    t0 = d.tiempo.dt.tz_convert(TZ).to_numpy()
+    resid0 = d.residual.to_numpy(dtype=float)
+    # Las anomalías se marcan sobre la serie original; las líneas y rellenos,
+    # sobre la serie con cortes en las interrupciones.
+    t, obs, ciclo, resid, b_sup, b_inf = cortar_huecos(
+        t0,
+        d.observado.to_numpy(dtype=float),
+        d.ciclo.to_numpy(dtype=float),
+        resid0,
+        d.banda_superior.to_numpy(dtype=float),
+        d.banda_inferior.to_numpy(dtype=float),
+    )
 
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
                         vertical_spacing=0.06, row_heights=[0.68, 0.32])
@@ -161,7 +217,7 @@ def fig_descomposicion(d: Descomposicion, unidad: str = "°C") -> go.Figure:
     _degradado(fig, t, b_sup, b_inf, (45, 212, 167),
                capas=4, alpha_max=0.16, row=1, col=1)
 
-    piso = np.full(len(t), obs.min() - 0.6)
+    piso = np.where(np.isnan(obs), np.nan, np.nanmin(obs) - 0.6)
     _degradado(fig, t, obs, piso, (124, 108, 246),
                capas=6, alpha_max=0.26, row=1, col=1)
 
@@ -175,16 +231,16 @@ def fig_descomposicion(d: Descomposicion, unidad: str = "°C") -> go.Figure:
         line={"color": VIOLETA, "width": 2.2, "shape": "spline", "smoothing": 0.4},
         hovertemplate="%{y:.2f} " + unidad + "<extra>observado</extra>"), row=1, col=1)
 
+    _area_a_cero(fig, t, resid, (34, 199, 232), 0.13, row=2, col=1)
     fig.add_trace(go.Scatter(
         x=t, y=resid, mode="lines", name="Residual",
         line={"color": CIAN, "width": 1.3},
-        fill="tozeroy", fillcolor="rgba(34,199,232,0.13)",
         hovertemplate="%{y:+.3f} " + unidad + "<extra>residual</extra>"), row=2, col=1)
 
     anom = d.anomalias(k=2.0).to_numpy()
     if anom.any():
         fig.add_trace(go.Scatter(
-            x=t[anom], y=resid[anom], mode="markers",
+            x=t0[anom], y=resid0[anom], mode="markers",
             name=f"Anomalías ({int(anom.sum())})",
             marker={"color": AMBAR, "size": 6,
                     "line": {"color": "#0F1729", "width": 1}},
@@ -335,16 +391,18 @@ def fig_salud(df: pd.DataFrame) -> go.Figure:
     fig = make_subplots(specs=[[{"secondary_y": True}]])
 
     if "diag.heap" in df.columns:
+        th, heap = cortar_huecos(t, df["diag.heap"].to_numpy(dtype=float))
+        _area_a_cero(fig, th, heap, (34, 199, 232), 0.10, secondary_y=False)
         fig.add_trace(go.Scatter(
-            x=t, y=df["diag.heap"].to_numpy(dtype=float), mode="lines",
+            x=th, y=heap, mode="lines",
             name="Heap (B)",
             line={"color": CIAN, "width": 1.8},
-            fill="tozeroy", fillcolor="rgba(34,199,232,0.10)",
             hovertemplate="%{y:.0f} B<extra>heap</extra>"), secondary_y=False)
 
     if "temp_c.n" in df.columns:
+        tm, muestras = cortar_huecos(t, df["temp_c.n"].to_numpy(dtype=float))
         fig.add_trace(go.Scatter(
-            x=t, y=df["temp_c.n"].to_numpy(dtype=float), mode="lines",
+            x=tm, y=muestras, mode="lines",
             name="Muestras",
             line={"color": ROSA, "width": 1.6},
             hovertemplate="%{y:.0f}<extra>muestras</extra>"), secondary_y=True)
