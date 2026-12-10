@@ -33,6 +33,20 @@ TEXTO_MED = "#93A3C4"
 TEXTO_BAJO = "#64749A"
 REJILLA = "rgba(42,55,87,0.55)"
 
+# Interrupciones del registro por causa. Par validado sobre el fondo oscuro
+# (#1A2542) con scripts/validate_palette.js de la guía de visualización:
+# banda de luminosidad, croma, separación CVD ΔE 8.7 y contraste >= 3:1. El
+# gris es neutro (causa no atribuida), no una identidad de serie. Cada banda
+# lleva además etiqueta de texto: el color nunca es la única codificación.
+INTERRUPCION = {
+    "energia": ("#EF5B73", "Sin alimentación"),
+    "firmware": ("#D08F10", "Reinicio del firmware"),
+    "sin_reinicio": ("#64749A", "Sin registro, nodo activo"),
+}
+
+# Autonomía de diseño del respaldo energético (docs/04-respaldo-energetico.md).
+AUTONOMIA_DISENO_H = 36.0
+
 # Plotly sustituyó las trazas Mapbox por trazas MapLibre a partir de 5.24.
 # Se detecta la disponibilidad para mantener compatibilidad en ambas ramas.
 _MAPLIBRE = hasattr(go, "Scattermap")
@@ -136,6 +150,117 @@ def cortar_huecos(t, *series, factor: float = 1.5):
     return (t_out, *out)
 
 
+def _rgba(hex_color: str, alpha: float) -> str:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r},{g},{b},{alpha:.2f})"
+
+
+def _marcar_interrupciones(fig: go.Figure, interr: pd.DataFrame | None,
+                           etiqueta_desde_h: float = 6.0) -> go.Figure:
+    """Sombrea cada interrupción del registro según su causa.
+
+    Las bandas cubren todas las filas del subplot. Las interrupciones de al
+    menos `etiqueta_desde_h` horas llevan su duración escrita; las causas
+    presentes se agregan a la leyenda.
+    """
+    if interr is None or interr.empty:
+        return fig
+    d = interr.sort_values("inicio").reset_index(drop=True)
+    presentes = []
+    for _, r in d.iterrows():
+        color, _ = INTERRUPCION.get(r["categoria"], INTERRUPCION["sin_reinicio"])
+        fig.add_vrect(x0=r["inicio"].tz_convert(TZ), x1=r["fin"].tz_convert(TZ),
+                      fillcolor=_rgba(color, 0.22), line_width=0,
+                      layer="below", row="all", col=1)
+        if r["categoria"] not in presentes:
+            presentes.append(r["categoria"])
+
+    # Etiquetas: interrupciones separadas por menos de 2 h se rotulan como un
+    # solo episodio (el 4 y 5 de octubre el nodo volvió un intervalo entre dos
+    # cortes), para que los rótulos no se superpongan.
+    grupos: list[list[int]] = []
+    for i in range(len(d)):
+        if grupos and (d.loc[i, "inicio"] - d.loc[grupos[-1][-1], "fin"]) < pd.Timedelta(hours=2):
+            grupos[-1].append(i)
+        else:
+            grupos.append([i])
+    for g in grupos:
+        horas = float(d.loc[g, "duracion_h"].sum())
+        if horas < etiqueta_desde_h:
+            continue
+        x0 = d.loc[g[0], "inicio"].tz_convert(TZ)
+        x1 = d.loc[g[-1], "fin"].tz_convert(TZ)
+        fig.add_annotation(
+            x=x0 + (x1 - x0) / 2, y=1.0, xref="x", yref="y domain",
+            text=f"{horas:.0f} h", showarrow=False, yanchor="bottom",
+            font={"size": 10, "color": TEXTO_MED})
+    for cat in presentes:
+        color, nombre = INTERRUPCION.get(cat, INTERRUPCION["sin_reinicio"])
+        fig.add_trace(go.Scatter(
+            x=[None], y=[None], mode="markers", name=nombre,
+            marker={"symbol": "square", "size": 11, "color": _rgba(color, 0.55)},
+            hoverinfo="skip"), row=1, col=1)
+    return fig
+
+
+def fig_interrupciones(interr: pd.DataFrame,
+                       autonomia_h: float | None = AUTONOMIA_DISENO_H) -> go.Figure:
+    """Duración de cada interrupción del registro, por causa.
+
+    Una barra por interrupción en orden cronológico. La línea horizontal marca
+    la autonomía de diseño del respaldo energético: toda interrupción por
+    falta de alimentación por debajo de ella se habría evitado.
+    """
+    if interr is None or interr.empty:
+        return fig_vacia("Sin interrupciones")
+
+    d = interr.sort_values("inicio").reset_index(drop=True)
+    local = d["inicio"].dt.tz_convert(TZ)
+    etiquetas = [f"{t:%d %b %H:%M}" for t in local]
+
+    fig = go.Figure()
+    for cat, (color, nombre) in INTERRUPCION.items():
+        m = (d["categoria"] == cat).to_numpy()
+        if not m.any():
+            continue
+        sub = d[m]
+        fig.add_trace(go.Bar(
+            x=[e for e, k in zip(etiquetas, m, strict=True) if k],
+            y=sub["duracion_h"],
+            name=nombre,
+            marker={"color": color, "cornerradius": 4},
+            text=[f"{h:.1f} h" if h >= 1 else f"{h * 60:.0f} min" for h in sub["duracion_h"]],
+            textposition="outside", textfont={"size": 11, "color": TEXTO_MED},
+            cliponaxis=False,
+            customdata=sub[["intervalos_faltantes", "arranques"]].to_numpy(),
+            hovertemplate=("%{x}<br>%{y:.1f} h · %{customdata[0]} intervalos"
+                           "<br>%{customdata[1]} arranque(s) al reanudar"
+                           "<extra>" + nombre + "</extra>"),
+        ))
+
+    if autonomia_h:
+        fig.add_hline(y=autonomia_h, line={"color": VERDE, "dash": "dash", "width": 1.4})
+        fig.add_annotation(
+            x=1.0, xref="paper", y=autonomia_h, yref="y", xanchor="right",
+            yanchor="bottom", showarrow=False,
+            text=f"Autonomía de diseño del respaldo · {autonomia_h:.0f} h",
+            font={"size": 11, "color": VERDE})
+
+    techo = max(float(d["duracion_h"].max()), autonomia_h or 0) * 1.18
+    fig.update_layout(
+        showlegend=True, barmode="overlay", bargap=0.35,
+        legend={"orientation": "h", "y": 1.14, "x": 0,
+                "bgcolor": "rgba(0,0,0,0)", "font": {"size": 10}},
+        margin={"l": 52, "r": 18, "t": 34, "b": 64},
+        **_sin_margen(300))
+    _ejes(fig)
+    fig.update_xaxes(type="category", tickangle=-35, tickfont={"size": 10})
+    fig.update_yaxes(title_text="horas sin registro", title_font_size=10,
+                     range=[0, techo])
+    return fig
+
+
 def fig_vacia(mensaje: str = "Sin datos") -> go.Figure:
     fig = go.Figure()
     fig.add_annotation(text=mensaje, xref="paper", yref="paper", x=0.5, y=0.5,
@@ -196,8 +321,13 @@ def fig_mapa(lat: float, lon: float, etiqueta: str = "Nodo",
 
 
 # --- Descomposición ---------------------------------------------------------
-def fig_descomposicion(d: Descomposicion, unidad: str = "°C") -> go.Figure:
-    """Observado, ciclo diurno ajustado y residual con banda de tolerancia."""
+def fig_descomposicion(d: Descomposicion, unidad: str = "°C",
+                       interrupciones: pd.DataFrame | None = None) -> go.Figure:
+    """Observado, ciclo diurno ajustado y residual con banda de tolerancia.
+
+    Si se entregan `interrupciones` (ver `uestation.qc.clasificar_interrupciones`),
+    cada hueco del registro se sombrea según su causa.
+    """
     t0 = d.tiempo.dt.tz_convert(TZ).to_numpy()
     resid0 = d.residual.to_numpy(dtype=float)
     # Las anomalías se marcan sobre la serie original; las líneas y rellenos,
@@ -251,6 +381,8 @@ def fig_descomposicion(d: Descomposicion, unidad: str = "°C") -> go.Figure:
         fig.add_hline(y=s * d.sigma_residual, row=2, col=1,
                       line={"color": "rgba(251,191,36,0.35)",
                             "dash": "dash", "width": 1})
+
+    _marcar_interrupciones(fig, interrupciones)
 
     fig.update_layout(
         showlegend=True,

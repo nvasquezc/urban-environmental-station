@@ -6,6 +6,22 @@ Versionado según [SemVer](https://semver.org/lang/es/).
 ## [No publicado]
 
 ### Agregado
+- Diseño de respaldo energético (mini UPS, revisión A) en `hardware/mini-ups/`:
+  esquemático KiCad con cargador BQ24075 con ruta de potencia, 3 celdas 18650 en
+  paralelo, convertidor TPS63060 a 5 V, monitor de batería BQ27441 por I2C y señal de
+  red presente hacia el nodo. El circuito se describe como datos
+  (`tools/generar_esquematico.py`), del que salen el esquemático, la lista de
+  materiales y una verificación de conectividad contra el netlist de KiCad. Requisitos,
+  cálculos y plan de validación en `docs/04-respaldo-energetico.md`.
+- `uestation.qc.clasificar_interrupciones`: interrupciones del registro calculadas sobre
+  los datos crudos, con su causa probable según el arranque que las cierra (falta de
+  alimentación, reinicio del firmware o nodo activo).
+- La descomposición sombrea cada interrupción según su causa y rotula las de 6 h o
+  más. Nueva figura `08-interrupciones.png`, con la autonomía de diseño del respaldo.
+  El informe agrega la sección de interrupciones.
+- Diagnóstico: `arranques_sin_registro` (arranques que no llegaron a cerrar un
+  intervalo).
+- Resultados al 9 de diciembre (85.1 días) en el README, el informe y las figuras.
 - Descarga incremental (`uestation.ingest.actualizar`): los registros se acumulan en
   `data/bronze/<nodo>/registros.parquet` y cada actualización pide a Firebase solo
   los posteriores al último almacenado, con una ventana de solape de 3 días que
@@ -29,6 +45,17 @@ Versionado según [SemVer](https://semver.org/lang/es/).
   ampliado; el README lo declara.
 
 ### Corregido
+- El conteo de reinicios espontáneos comparaba la causa con `"Power on"` y el firmware
+  informa `"Power On"`: un encendido normal se contaba como espontáneo. La comparación
+  ignora ahora mayúsculas (4 → 3 espontáneos en la campaña).
+- El contraste de tendencia declaraba excluidas las derivas mayores que la pendiente
+  mínima detectable. Esa cifra mide la potencia del contraste, no lo que los datos
+  descartan; la cota correcta es el intervalo de confianza. Se informa además si la
+  pendiente es distinta de cero aunque sea irrelevante.
+- Las interrupciones del informe se calculaban sobre los registros aceptados por el
+  control de calidad y contaban como pérdida intervalos descartados. Se calculan ahora
+  sobre los datos crudos (31 → 10 interrupciones). La bitácora corrige cuatro
+  anotaciones por la misma causa.
 - Las figuras unían con una recta los puntos a ambos lados de una interrupción del
   registro (28 h el 4 y 5 de octubre, 29.8 h del 15 al 17), como si hubiera habido
   medición. La descomposición y la estabilidad del nodo cortan ahora líneas y

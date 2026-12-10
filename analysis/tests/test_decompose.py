@@ -281,7 +281,9 @@ class TestPotenciaDelContraste:
         assert r["potencia_suficiente"]
         assert r["concluyente"]
         assert r["pendiente_minima_detectable"] < 0.10
-        assert "se excluyen derivas" in r["motivo"]
+        assert "excluye derivas" in r["motivo"]
+        lo, hi = r["ic95_dia"]
+        assert r["cota_excluida_dia"] == pytest.approx(max(abs(lo), abs(hi)))
 
     def test_ruido_persistente_no_es_concluyente(self):
         r = detectar_tendencia(self._serie_persistente())
@@ -310,3 +312,13 @@ class TestPotenciaDelContraste:
         r = detectar_tendencia(serie_con_deriva)
         assert r["recomendada"] and r["concluyente"]
         assert np.isfinite(r["cv_bloques"])
+
+
+def test_pendiente_pequena_distinta_de_cero_se_declara():
+    """Una pendiente estimada con precisión pero irrelevante no se presenta como cero."""
+    df = _serie(dias=20, ruido=0.05, pendiente=0.02, semilla=5)
+    r = detectar_tendencia(df)
+    assert not r["recomendada"] and r["potencia_suficiente"]
+    assert r["distinta_de_cero"]
+    assert "distinta de cero" in r["motivo"]
+    assert r["cota_excluida_dia"] >= abs(r["pendiente_dia"])

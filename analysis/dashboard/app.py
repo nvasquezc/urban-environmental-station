@@ -31,7 +31,13 @@ from uestation.decompose import (
 )
 from uestation.escalas import separar_escalas
 from uestation.forecast import predecir, prescribir
-from uestation.qc import aplicar_qc, completitud, detectar_huecos, diagnostico_estabilidad
+from uestation.qc import (
+    aplicar_qc,
+    clasificar_interrupciones,
+    completitud,
+    detectar_huecos,
+    diagnostico_estabilidad,
+)
 
 DOI = "10.5281/zenodo.22740968"
 REPO = "https://github.com/nvasquezc/urban-environmental-station"
@@ -530,7 +536,7 @@ def _figuras(blob):
     e = _escalas(d)
 
     if d is not None:
-        f_desc = F.fig_descomposicion(d)
+        f_desc = F.fig_descomposicion(d, interrupciones=clasificar_interrupciones(df))
         f_hist = F.fig_histograma_residual(d)
     else:
         f_desc = f_hist = F.fig_vacia("Serie insuficiente")

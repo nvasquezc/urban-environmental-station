@@ -249,3 +249,45 @@ class TestHuecosEnFiguras:
         for traza in fig.data:
             assert traza.fill == "toself"
             assert list(traza.x).count(None) == 2  # dos tramos
+
+
+class TestFiguraInterrupciones:
+    @staticmethod
+    def _interrupciones():
+        t = pd.Timestamp("2026-10-04 06:35", tz="UTC")
+        return pd.DataFrame({
+            "inicio": [t, t + pd.Timedelta(days=10)],
+            "fin": [t + pd.Timedelta(hours=14), t + pd.Timedelta(days=10, minutes=20)],
+            "duracion_h": [14.0, 1 / 3],
+            "intervalos_faltantes": [167, 3],
+            "arranques": [2, 1],
+            "causa_reinicio": ["External System", "Exception"],
+            "categoria": ["energia", "firmware"],
+        })
+
+    def test_una_traza_por_causa_y_linea_de_autonomia(self):
+        from dashboard.figuras import AUTONOMIA_DISENO_H, fig_interrupciones
+
+        fig = fig_interrupciones(self._interrupciones())
+        nombres = {t.name for t in fig.data}
+        assert nombres == {"Sin alimentación", "Reinicio del firmware"}
+        assert any(abs(s.y0 - AUTONOMIA_DISENO_H) < 1e-9 for s in fig.layout.shapes)
+        assert fig.layout.yaxis.range[1] > AUTONOMIA_DISENO_H
+
+    def test_descomposicion_sombrea_las_interrupciones(self):
+        from dashboard.figuras import fig_descomposicion
+        from uestation.decompose import ajustar_ciclo_diurno
+
+        t = pd.date_range("2026-10-01", periods=288 * 6, freq="5min", tz="UTC")
+        h = t.tz_convert("America/Bogota").hour
+        df = pd.DataFrame({"t_fin": t, "temp_c.prom": 19 + 3 * np.sin(2 * np.pi * h / 24)})
+        d = ajustar_ciclo_diurno(df, "temp_c.prom")
+        fig = fig_descomposicion(d, interrupciones=self._interrupciones())
+        rects = [s for s in fig.layout.shapes if s.type == "rect"]
+        assert len(rects) >= 2
+        assert "Sin alimentación" in {t.name for t in fig.data}
+
+    def test_sin_interrupciones(self):
+        from dashboard.figuras import fig_interrupciones
+
+        assert fig_interrupciones(pd.DataFrame()).layout.annotations

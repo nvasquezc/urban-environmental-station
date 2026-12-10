@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from uestation.qc import (
     FRACCION_MAXIMA_CLIP,
     MUESTRAS_MINIMAS_CLIMA,
     aplicar_qc,
+    clasificar_interrupciones,
     completitud,
     detectar_huecos,
     diagnostico_estabilidad,
@@ -174,3 +176,51 @@ class TestRssiCentinela:
         assert diag["intervalos_sin_red"] == 10
         assert diag["rssi_mediana"] == -67.0
         assert diag["rssi_min"] <= 0
+
+
+class TestInterrupciones:
+    """Clasificación de los huecos del registro según el arranque que los cierra."""
+
+    @staticmethod
+    def _serie(n=60):
+        t = pd.date_range("2026-10-01", periods=n, freq="5min", tz="UTC")
+        return pd.DataFrame({"t_fin": t, "boot": 1, "seq": np.arange(1, n + 1),
+                             "diag.reset": "External System"})
+
+    def test_serie_continua_sin_interrupciones(self):
+        assert clasificar_interrupciones(self._serie()).empty
+
+    def test_corte_con_arranque_de_encendido_es_energia(self):
+        d = self._serie().drop(index=range(20, 40)).reset_index(drop=True)
+        d.loc[20:, "boot"] = 2
+        r = clasificar_interrupciones(d)
+        assert len(r) == 1
+        assert r.loc[0, "categoria"] == "energia"
+        assert r.loc[0, "intervalos_faltantes"] == 20
+        assert r.loc[0, "duracion_h"] == pytest.approx(21 * 5 / 60)
+
+    def test_reinicio_por_excepcion_es_firmware(self):
+        d = self._serie().drop(index=range(20, 23)).reset_index(drop=True)
+        d.loc[20:, "boot"] = 2
+        d.loc[20:, "diag.reset"] = "Exception"
+        assert clasificar_interrupciones(d).loc[0, "categoria"] == "firmware"
+
+    def test_mismo_arranque_es_nodo_activo(self):
+        d = self._serie().drop(index=range(20, 25)).reset_index(drop=True)
+        assert clasificar_interrupciones(d).loc[0, "categoria"] == "sin_reinicio"
+
+    def test_cuenta_arranques_intermedios(self):
+        d = self._serie().drop(index=range(20, 30)).reset_index(drop=True)
+        d.loc[20:, "boot"] = 5
+        assert clasificar_interrupciones(d).loc[0, "arranques"] == 4
+
+    def test_causa_power_on_no_es_espontanea(self, df_nominal):
+        """Regresión: el firmware informa 'Power On'; antes contaba como espontáneo."""
+        d = df_nominal.copy()
+        d["diag.reset"] = "Power On"
+        assert diagnostico_estabilidad(d)["reinicios_espontaneos"] == 0
+
+    def test_arranques_sin_registro(self, df_nominal):
+        d = df_nominal.copy()
+        d.loc[100:, "boot"] = 4  # los arranques 2 y 3 no dejaron registros
+        assert diagnostico_estabilidad(d)["arranques_sin_registro"] == 2

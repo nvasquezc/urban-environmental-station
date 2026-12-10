@@ -52,7 +52,9 @@ concesión.
    completo a la base.
 2. **TLS sin validación de certificado** (`setInsecure()`). Protege contra
    escucha pasiva pero no contra un ataque de intermediario.
-3. **Sin respaldo energético.** La v0.2 depende de alimentación continua.
+3. **Sin respaldo energético.** La v0.2 depende de alimentación continua: entre
+   septiembre y diciembre de 2026 se perdieron 66.7 h de registro en 10
+   interrupciones. El respaldo está en diseño (`04-respaldo-energetico.md`).
 4. **Wi-Fi como única vía de transmisión.** Limita los sitios de instalación a
    lugares con cobertura de red.
 5. **Margen de RAM estrecho en ESP8266.** 47.4 % de uso deja poco espacio para

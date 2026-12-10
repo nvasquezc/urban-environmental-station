@@ -253,7 +253,9 @@ def detectar_tendencia(
 
     Cuando el contraste no detecta deriva se informa además la pendiente
     mínima detectable. Si supera `umbral_c_dia`, el resultado es no
-    concluyente: la ausencia de hallazgo no excluye una deriva relevante.
+    concluyente: la ausencia de hallazgo no excluye una deriva relevante. Si
+    no la supera, las magnitudes descartadas son las que quedan fuera del
+    intervalo de confianza (`cota_excluida_dia`).
 
     El coeficiente de variación entre bloques solo se calcula cuando la
     pendiente global supera el umbral de relevancia: con una pendiente global
@@ -287,6 +289,8 @@ def detectar_tendencia(
         "dispersion_bloques": 0.0,
         "cv_bloques": 0.0,
         "ic95_dia": (np.nan, np.nan),
+        "cota_excluida_dia": np.nan,
+        "distinta_de_cero": False,
         "pendiente_minima_detectable": np.nan,
         "potencia_suficiente": False,
         "concluyente": False,
@@ -366,10 +370,19 @@ def detectar_tendencia(
                    and coincidentes / len(pendientes) >= fraccion_consistente)
     consistente = mismo_signo and homogenea
 
+    # La cota de lo que los datos excluyen es el intervalo de confianza, no la
+    # pendiente mínima detectable: esta mide la potencia del contraste antes de
+    # observar la pendiente; una vez estimada, el intervalo dice qué magnitudes
+    # quedan descartadas.
+    cota = float(max(abs(ic95[0]), abs(ic95[1])))
+    distinta_de_cero = bool(ic95[0] > 0 or ic95[1] < 0)
+
     if not supera:
         if potencia_suficiente:
             motivo = (f"pendiente por debajo del umbral de relevancia ({umbral_c_dia} °C/día); "
-                      f"se excluyen derivas mayores que {pmd:.3f} °C/día")
+                      f"el IC 95 % excluye derivas mayores que {cota:.3f} °C/día")
+            if distinta_de_cero:
+                motivo += " (la pendiente es distinta de cero, pero irrelevante)"
         else:
             motivo = (f"no concluyente: pendiente por debajo del umbral ({umbral_c_dia} °C/día), "
                       f"pero la mínima detectable es {pmd:.3f} °C/día "
@@ -394,6 +407,8 @@ def detectar_tendencia(
     base.update({
         "recomendada": recomendada,
         "ic95_dia": (float(ic95[0]), float(ic95[1])),
+        "cota_excluida_dia": cota,
+        "distinta_de_cero": distinta_de_cero,
         "pendiente_minima_detectable": float(pmd),
         "potencia_suficiente": potencia_suficiente,
         "concluyente": bool(recomendada or potencia_suficiente),

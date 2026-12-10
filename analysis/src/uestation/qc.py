@@ -212,6 +212,81 @@ def aplicar_qc(
     return limpio, resumen
 
 
+# Causas de reinicio que no implican falla del firmware. Las del ESP8266 se
+# informan como texto ("Power On", "External System"); las del ESP32, como
+# código numérico (1 = encendido, 3 = reinicio por software, 5 = salida de
+# sueño profundo). La comparación ignora mayúsculas: el firmware informa
+# "Power On" y una comparación exacta con "Power on" lo contaba como espontáneo.
+CAUSAS_INDUCIDAS = {"external system", "power on", "deep-sleep wake", "1", "3", "5"}
+
+# Causas que, al cerrar una interrupción, indican pérdida de alimentación.
+# En el ESP8266 "External System" corresponde a un arranque por el pin de
+# reset/habilitación, que es también lo que produce el regreso de la energía
+# en esta placa. La atribución es por tanto una inferencia: el nodo no mide su
+# alimentación. Ver docs/04-respaldo-energetico.md.
+CAUSAS_ENERGIA = {"external system", "power on", "1"}
+
+
+def es_reinicio_inducido(causa: object) -> bool:
+    return str(causa).strip().lower() in CAUSAS_INDUCIDAS
+
+
+def clasificar_interrupciones(df: pd.DataFrame, intervalo_s: int = 300) -> pd.DataFrame:
+    """Interrupciones del registro con su causa probable.
+
+    Opera sobre los registros crudos, no sobre los aceptados por el control de
+    calidad: un intervalo descartado existió y no es una interrupción.
+
+    Categorías:
+
+    - ``energia``: la serie se reanuda con un arranque nuevo cuya causa es de
+      encendido. Inferencia (ver `CAUSAS_ENERGIA`).
+    - ``firmware``: la serie se reanuda con un arranque nuevo por excepción o
+      watchdog.
+    - ``sin_reinicio``: el mismo arranque continúa tras el hueco; el nodo
+      siguió energizado y los intervalos se perdieron por otra vía.
+
+    Returns
+    -------
+    DataFrame con ``inicio``, ``fin`` (último registro antes y primero después),
+    ``duracion_h``, ``intervalos_faltantes``, ``arranques`` (arranques nuevos
+    entre ambos), ``causa_reinicio`` y ``categoria``.
+    """
+    columnas = ["inicio", "fin", "duracion_h", "intervalos_faltantes",
+                "arranques", "causa_reinicio", "categoria"]
+    if len(df) < 2 or "t_fin" not in df.columns:
+        return pd.DataFrame(columns=columnas)
+
+    d = df.dropna(subset=["t_fin"]).sort_values("t_fin").drop_duplicates("t_fin")
+    d = d.reset_index(drop=True)
+    delta = d["t_fin"].diff().dt.total_seconds()
+    idx = delta[delta > intervalo_s * 1.5].index
+
+    filas = []
+    for i in idx:
+        antes, despues = d.loc[i - 1], d.loc[i]
+        arranques = 0
+        if "boot" in d.columns and pd.notna(antes["boot"]) and pd.notna(despues["boot"]):
+            arranques = int(despues["boot"]) - int(antes["boot"])
+        causa = despues.get("diag.reset") if arranques else None
+        if arranques <= 0:
+            categoria = "sin_reinicio"
+        elif str(causa).strip().lower() in CAUSAS_ENERGIA:
+            categoria = "energia"
+        else:
+            categoria = "firmware"
+        filas.append({
+            "inicio": antes["t_fin"],
+            "fin": despues["t_fin"],
+            "duracion_h": float(delta[i]) / 3600.0,
+            "intervalos_faltantes": int(round(delta[i] / intervalo_s)) - 1,
+            "arranques": max(arranques, 0),
+            "causa_reinicio": causa,
+            "categoria": categoria,
+        })
+    return pd.DataFrame(filas, columns=columnas)
+
+
 def sonido_saturado(
     df: pd.DataFrame, fraccion_maxima: float = FRACCION_MAXIMA_CLIP
 ) -> pd.Series:
@@ -300,10 +375,16 @@ def diagnostico_estabilidad(df: pd.DataFrame) -> dict[str, object]:
         causas = df.groupby("boot")["diag.reset"].first().value_counts()
         out["causas_reset"] = causas.to_dict()
         # Cualquier causa distinta de un reinicio inducido es un incidente.
-        inducidos = {"External System", "Power on", "1", "3", "5"}
         out["reinicios_espontaneos"] = int(
-            sum(n for c, n in causas.items() if str(c) not in inducidos)
+            sum(n for c, n in causas.items() if not es_reinicio_inducido(c))
         )
+        # Arranques que no llegaron a cerrar un intervalo: el contador `boot`
+        # salta. Indican ciclos de encendido breves (red eléctrica inestable o
+        # reinicios en bucle) que no dejan registro propio.
+        boots = pd.to_numeric(df["boot"], errors="coerce").dropna().astype(int)
+        if len(boots):
+            vistos = boots.unique()
+            out["arranques_sin_registro"] = int(vistos.max() - vistos.min() + 1 - len(vistos))
 
     if "diag.rssi" in df.columns:
         r = pd.to_numeric(df["diag.rssi"], errors="coerce")

@@ -1,0 +1,34 @@
+Referencias,Cantidad,Valor,Footprint,Fabricante,MPN,Montar,Nota
+BT1 BT2 BT3,3,18650,BatteryHolder_Keystone_1042_1x18650,Keystone,1042,sí,"Portapilas. Celda 18650 CON protección integrada (PCM), ≥ 3000 mAh"
+C1,1,1u,C_0603_1608Metric,Murata,GRM188R61E105KA12D,sí,"25 V, X5R, junto al pin IN"
+C2 C8 C9,3,10u,C_0805_2012Metric,Murata,GRM21BR61E106KA73L,sí,"25 V, X5R"
+C3 C5,2,4.7u,C_0603_1608Metric,Murata,GRM188R61A475KE15D,sí,"10 V, X5R, junto a OUT"
+C4,1,22u,C_0805_2012Metric,Murata,GRM21BR61A226ME44L,sí,Reserva para transitorios de transmisión Wi-Fi
+C6,1,0.47u,C_0603_1608Metric,Murata,GRM188R61C474KA93D,sí,Salida del regulador interno de 1.8 V
+C7 C10 C13,3,0.1u,C_0603_1608Metric,Murata,GRM188R71H104KA93D,sí,
+C11 C12,2,22u,C_1206_3216Metric,Murata,GRM31CR61A226KE19L,sí,
+D1,1,SMAJ5.0A,D_SMA,Littelfuse,SMAJ5.0A,sí,TVS unidireccional 5 V en VBUS
+D2,1,Verde,LED_0603_1608Metric,Würth Elektronik,150060VS75000,sí,Indica alimentación externa presente
+D3,1,Ámbar,LED_0603_1608Metric,Würth Elektronik,150060AS75000,sí,Encendido mientras carga
+F1,1,1.5A hold,Fuse_1812_4532Metric,Bourns,MF-MSMF150-2,sí,"PTC 1.5 A hold / 3 A trip, 6 V"
+J1,1,5V OUT,"TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",Phoenix Contact,1935161,sí,Al pin 5V y GND del D1 mini
+J2,1,5V IN,"TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",Phoenix Contact,1935161,no,Entrada alternativa por bornera; no montar si se usa USB-C
+J3,1,NODO,JST_PH_B5B-PH-K_1x05_P2.00mm_Vertical,JST,B5B-PH-K-S,sí,1 GND · 2 ~PG (bajo = red presente) · 3 SDA · 4 SCL · 5 3V3 del nodo
+J4,1,USB-C 5V,USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal,GCT,USB4125-GF-A,sí,"Entrada principal, adaptador 5 V ≥ 2 A"
+L1,1,1.5u,L_Coilcraft_XxL4020,Coilcraft,XFL4020-152MEC,sí,Isat ≥ 3 A
+R1 R2,2,5.1k,R_0603_1608Metric,Yageo,RC0603FR-075K1L,sí,CC1 a GND: la fuente USB-C entrega 5 V
+R3,1,2.2k,R_0603_1608Metric,Yageo,RC0603FR-072K2L,sí,
+R4,1,1.05k,R_0603_1608Metric,Yageo,RC0603FR-071K05L,sí,Límite de entrada ≈ 1.5 A (K_ILIM / R_ILIM); verificar K_ILIM en la hoja de datos
+R5,1,887,R_0603_1608Metric,Yageo,RC0603FR-07887RL,sí,Corriente de carga ≈ 1.0 A (K_ISET / R_ISET)
+R6,1,1.5k,R_0603_1608Metric,Yageo,RC0603FR-071K5L,sí,
+R7,1,1k,R_0603_1608Metric,Yageo,RC0603FR-071KL,sí,Serie hacia el GPIO del nodo; ~PGOOD es drenador abierto
+R8,1,10m,R_0805_2012Metric,Vishay,WSL0805R0100FEA,sí,Resistencia de medición del monitor; conexión Kelvin a SRN/SRP
+R9,1,10k,R_0603_1608Metric,Yageo,RC0603FR-0710KL,sí,Batería fija: BIN a GND
+R10 R11,2,10k,R_0603_1608Metric,Yageo,RC0603FR-0710KL,no,Solo si el bus del nodo no tiene pull-ups
+R12,1,909k,R_0603_1608Metric,Yageo,RC0603FR-07909KL,sí,V_OUT = 0.5 V × (1 + R12/R13) = 5.05 V
+R13,1,100k,R_0603_1608Metric,Yageo,RC0603FR-07100KL,sí,
+SW1,1,SHIP,SW_SPDT_CK_JS102011SAQN,C&K,JS102011SAQN,sí,"Posición 1 (GND): operación. Posición 3 (VBAT): modo transporte, batería aislada"
+TH1,1,10k B3435,R_0603_1608Metric,Murata,NCP18XH103F03RB,sí,Ubicar entre las celdas: suspende la carga fuera de 0–50 °C
+U1,1,BQ24075RGTR,VQFN-16-1EP_3x3mm_P0.5mm_EP1.6x1.6mm_ThermalVias,Texas Instruments,BQ24075RGTR,sí,Cargador Li-ion 1 celda con power-path: sin microcorte al perder la red
+U2,1,TPS63060DSCR,Texas_S-PWSON-N10_ThermalVias,Texas Instruments,TPS63060DSCR,sí,Reductor-elevador: 5 V estables con VSYS de 3.0 a 5.5 V
+U3,1,BQ27441DRZR-G1A,Texas_S-PDSO-N12,Texas Instruments,BQ27441DRZR-G1A,sí,"Estado de carga por I2C (0x55). Sin conflicto con AHT20 0x38, BMP280 0x76, SSD1306 0x3C"

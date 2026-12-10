@@ -47,6 +47,7 @@ from uestation.escalas import separar_escalas  # noqa: E402
 from uestation.forecast import _cadencia_sugerida, predecir  # noqa: E402
 from uestation.qc import (  # noqa: E402
     aplicar_qc,
+    clasificar_interrupciones,
     completitud,
     detectar_huecos,
     diagnostico_estabilidad,
@@ -157,6 +158,13 @@ def _num(valor, formato: str, defecto: str = "—") -> str:
 # ============================================================================
 #  Informe
 # ============================================================================
+CAUSA_TEXTO = {
+    "energia": "sin alimentación",
+    "firmware": "reinicio del firmware",
+    "sin_reinicio": "nodo activo",
+}
+
+
 def _informe(c: dict) -> str:
     """Construye el informe de resultados a partir de las cifras calculadas."""
     v = c["validacion"]
@@ -164,6 +172,8 @@ def _informe(c: dict) -> str:
     m = c["modelo"]
     r = c["contraste"]
     d = c["diagnostico"]
+    it = c["interrupciones"]
+    ie = it[it["categoria"] == "energia"] if len(it) else it
 
     lineas = [
         "# Resultados de la campaña",
@@ -183,10 +193,14 @@ def _informe(c: dict) -> str:
         f"| Registros válidos | {c['n_validos']} de {c['n_entrada']} "
         f"({100 * c['n_validos'] / c['n_entrada']:.1f} %) |",
         f"| Completitud | {c['completitud']:.1%} |",
-        f"| Interrupciones | {c['n_huecos']} · {c['faltantes']} intervalos · "
-        f"{c['horas_perdidas']:.1f} h |",
+        f"| Interrupciones del registro | {len(it)} · "
+        f"{int(it['intervalos_faltantes'].sum()) if len(it) else 0} intervalos · "
+        f"{it['duracion_h'].sum() if len(it) else 0:.1f} h |",
+        f"| Atribuidas a falta de alimentación | {len(ie)} · "
+        f"{ie['duracion_h'].sum() if len(ie) else 0:.1f} h (inferencia por causa de arranque) |",
         f"| Arranques | {d.get('n_arranques', '—')} · "
-        f"{d.get('reinicios_espontaneos', '—')} espontáneos |",
+        f"{d.get('reinicios_espontaneos', '—')} espontáneos · "
+        f"{d.get('arranques_sin_registro', 0)} sin registro propio |",
         f"| Intervalos recuperados por la cola persistente | "
         f"{d.get('intervalos_sin_red', '—')} |",
         f"| Intervalos con sonido saturado (marcados) | "
@@ -195,6 +209,28 @@ def _informe(c: dict) -> str:
         f"{_num(d.get('heap_pendiente_bytes_hora'), '+.1f')} B/h |",
         "",
         "![Estabilidad del nodo](figuras/07-estabilidad-nodo.png)",
+        "",
+        "## Interrupciones y respaldo energético",
+        "",
+        "Una interrupción es un tramo sin registros, calculado sobre los datos crudos: un "
+        "intervalo descartado por el control de calidad existió y no se cuenta. La causa "
+        "se infiere del arranque con que se reanuda la serie; el nodo aún no mide su "
+        "alimentación.",
+        "",
+        "| Inicio (hora local) | Duración | Intervalos | Arranques al reanudar | Causa |",
+        "|---|---|---|---|---|",
+        *[
+            f"| {fila.inicio.tz_convert(TZ):%Y-%m-%d %H:%M} | {fila.duracion_h:.2f} h | "
+            f"{fila.intervalos_faltantes} | {fila.arranques} | "
+            f"{CAUSA_TEXTO[fila.categoria]} |"
+            for fila in it.itertuples()
+        ],
+        "",
+        f"La interrupción más larga duró {it['duracion_h'].max() if len(it) else 0:.1f} h. "
+        f"Un respaldo con {F.AUTONOMIA_DISENO_H:.0f} h de autonomía las habría cubierto "
+        "todas; su diseño está en [`04-respaldo-energetico.md`](04-respaldo-energetico.md).",
+        "",
+        "![Interrupciones del registro](figuras/08-interrupciones.png)",
         "",
         "## Señal",
         "",
@@ -337,6 +373,7 @@ def main() -> None:
     validacion = pred.validacion if pred is not None else None
 
     diag = diagnostico_estabilidad(df)
+    interrupciones = clasificar_interrupciones(df)
     comp = completitud(limpio)
     huecos = detectar_huecos(limpio)
 
@@ -347,9 +384,11 @@ def main() -> None:
 
     # --- Construcción de figuras ---
     lote: list[tuple] = [(
-        _encabezar(F.fig_descomposicion(modelo), "Descomposición de la señal",
+        _encabezar(F.fig_descomposicion(modelo, interrupciones=interrupciones),
+                   "Descomposición de la señal",
                    f"Observado, ciclo diurno ajustado y residual · {dias:.1f} días · "
-                   f"R² = {modelo.varianza_explicada:.3f}", tema),
+                   f"R² = {modelo.varianza_explicada:.3f} · bandas: interrupciones "
+                   "del registro según su causa", tema),
         "01-descomposicion", ANCHO_COMPLETO,
     )]
 
@@ -394,6 +433,11 @@ def main() -> None:
                     "Memoria libre y muestras por intervalo · las líneas punteadas "
                     "marcan arranques", tema),
          "07-estabilidad-nodo", ANCHO_COMPLETO),
+        (_encabezar(F.fig_interrupciones(interrupciones), "Interrupciones del registro",
+                    f"{len(interrupciones)} interrupciones · "
+                    f"{interrupciones['duracion_h'].sum() if len(interrupciones) else 0:.1f} h "
+                    "sin registro · la línea marca la autonomía de diseño del respaldo", tema),
+         "08-interrupciones", ANCHO_COMPLETO),
     ]
 
     # --- Exportación en una sola sesión ---
@@ -415,6 +459,7 @@ def main() -> None:
         "horas_perdidas": horas_perdidas,
         "diagnostico": diag, "modelo": modelo, "contraste": contraste,
         "escalas": escalas, "validacion": validacion, "cadencia": cadencia,
+        "interrupciones": interrupciones,
     }), encoding="utf-8")
     print(f"\nInforme\n  {INFORME.relative_to(RAIZ)}\n")
 
